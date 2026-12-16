@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "300471070316",
+    "project_id": "perbaikidiri-hub",
+    "storage_bucket": "perbaikidiri-hub.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:300471070316:android:bc762c07ad41b809f63249",
+        "android_client_info": {
+          "package_name": "com.example.perbaikidiri_hub"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDoAieGtiLTEO-peuliCvypAWbhVop5IBk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

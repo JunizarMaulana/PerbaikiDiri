@@ -27,7 +27,9 @@ class PlaceItem {
 }
 
 class MapExplorePage extends StatefulWidget {
-  const MapExplorePage({super.key});
+  final LatLng? targetLatLng;
+  final String? targetTitle;
+  const MapExplorePage({super.key, this.targetLatLng, this.targetTitle});
 
   @override
   State<MapExplorePage> createState() => _MapExplorePageState();
@@ -80,6 +82,18 @@ class _MapExplorePageState extends State<MapExplorePage> {
 
     await _determinePosition();
     await _fetchData();
+
+    if (widget.targetLatLng != null) {
+      final dest = PlaceItem(
+        id: 'target',
+        title: widget.targetTitle ?? 'Lokasi Tujuan',
+        category: 'Kurasi / Pilihan',
+        description: 'Titik Lokasi Tujuan',
+        latLng: widget.targetLatLng!,
+        distanceKm: _distance.as(LengthUnit.Meter, _currentPosition, widget.targetLatLng!) / 1000.0,
+      );
+      await _getRoute(dest);
+    }
 
     setState(() {
       _isLoading = false;

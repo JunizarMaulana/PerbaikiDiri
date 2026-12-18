@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 import '../models/curated_link.dart';
 import '../views/splash_screen.dart';
 import '../views/onboarding_page.dart';
@@ -45,7 +46,16 @@ class AppRouter {
       ),
       GoRoute(
         path: '/map',
-        builder: (context, state) => const MapExplorePage(),
+        builder: (context, state) {
+          final extra = state.extra;
+          LatLng? targetLatLng;
+          String? targetTitle;
+          if (extra is Map<String, dynamic>) {
+            targetLatLng = extra['latLng'] as LatLng?;
+            targetTitle = extra['title'] as String?;
+          }
+          return MapExplorePage(targetLatLng: targetLatLng, targetTitle: targetTitle);
+        },
       ),
       GoRoute(
         path: '/profile',

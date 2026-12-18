@@ -15,6 +15,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   final List<Map<String, dynamic>> _onboardingData = [
     {
+      'title': 'Selamat Datang di PerbaikiDiri',
+      'description':
+          'Platform kurasi referensi, saluran edukasi, dan brankas offline terpercaya untuk pengembangan diri secara menyeluruh.',
+      'icon': Icons.hub_rounded,
+    },
+    {
       'title': 'Kurasi Sumber Terpercaya',
       'description':
           'Temukan ratusan tautan artikel, website belajar, buku gratis, dan tools produktivitas pilihan untuk menunjang pertumbuhan potensimu.',
@@ -23,7 +29,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     {
       'title': 'Brankas Offline & Peta Event',
       'description':
-          'Simpan draf bacaan favoritmu ke SQLite secara lokal, eksplorasi workshop terdekat di peta interaktif, dan salin ringkasan siap broadcast.',
+          'Simpan draf bacaan favoritmu ke SQLite secara lokal, eksplorasi workshop terdekat di peta interaktif, dan bagikan format siap broadcast.',
       'icon': Icons.map_rounded,
     },
   ];
@@ -50,7 +56,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryOrange,
+                          color: Colors.white,
                         ),
                       ),
                     ],
@@ -60,7 +66,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     child: const Text(
                       'Lewati',
                       style: TextStyle(
-                        color: AppTheme.primaryOrange,
+                        color: Colors.white70,
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
                       ),
@@ -120,17 +126,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           style: const TextStyle(
                             fontSize: 26,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF1F2937),
+                            color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 20),
                         Text(
                           item['description'] as String,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 15,
-                            color: Color(0xFF4B5563),
-                            height: 1.6,
+                            color: Colors.white,
+                            height: 1.45,
                           ),
                         ),
                       ],
@@ -152,7 +158,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   decoration: BoxDecoration(
                     color: _currentPage == index
                         ? AppTheme.primaryOrange
-                        : Colors.grey.shade300,
+                        : Colors.white24,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),

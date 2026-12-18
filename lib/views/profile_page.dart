@@ -6,6 +6,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 import '../widgets/app_theme.dart';
 import '../models/curated_link.dart';
 import '../services/firestore_service.dart';
@@ -18,7 +19,7 @@ class ProfilePage extends StatefulWidget {
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class _ProfilePageState extends State<ProfilePage> with SingleTickerProviderStateMixin {
   final _auth = FirebaseAuth.instance;
   final _firestore = FirebaseFirestore.instance;
   final _storage = FirebaseStorage.instance;
@@ -28,11 +29,76 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool _isLoading = false;
   Map<String, dynamic>? _userData;
+  String? _activeReminderStatus;
+
+  late final AnimationController _animController;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<Offset> _slideAnimation;
+  late final Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _animController,
+      curve: const Interval(0.0, 1.0, curve: Curves.easeOutCubic),
+    );
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.06),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _animController,
+      curve: const Interval(0.0, 1.0, curve: Curves.easeOutCubic),
+    ));
+    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _animController,
+        curve: const Interval(0.0, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+
     _loadUserData();
+    _animController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickAndScheduleReminder() async {
+    final TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+    );
+
+    if (picked != null) {
+      await _notificationService.scheduleReminderAtTime(
+        picked,
+        'Waktunya membaca dan membuat kurasi inspiratif hari ini!',
+      );
+      await _notificationService.scheduleIn15Minutes(
+        'Pengingat 15 menit: Waktunya fokus membaca kurasi pilihan!',
+      );
+
+      final formattedTime = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+      setState(() {
+        _activeReminderStatus = 'Pengingat aktif pukul $formattedTime & 15 menit lagi';
+      });
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Pengingat aktif pukul $formattedTime & 15 menit lagi!'),
+          backgroundColor: AppTheme.primaryOrange,
+        ),
+      );
+    }
   }
 
   Future<void> _loadUserData() async {
@@ -369,60 +435,79 @@ class _ProfilePageState extends State<ProfilePage> {
       body: SafeArea(
         child: _isLoading
             ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange))
-            : SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 1. KARTU PROFIL KURATOR UTAMA (Dark Sunset Orange Gradient)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFD84315), Color(0xFF4E1D11)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(22),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          // Foto wajah bulat di kiri dengan tombol kamera
-                          GestureDetector(
-                            onTap: _showImagePickerModal,
-                            child: Stack(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(3),
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: _buildProfileAvatar(photoUrl),
-                                ),
-                                Positioned(
-                                  bottom: 0,
-                                  right: 0,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: const BoxDecoration(
-                                      color: AppTheme.primaryOrange,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
-                                  ),
-                                ),
-                              ],
+            : FadeTransition(
+                opacity: _fadeAnimation,
+                child: SlideTransition(
+                  position: _slideAnimation,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 1. KARTU PROFIL KURATOR UTAMA (Dark Sunset Orange Gradient)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFD84315), Color(0xFF4E1D11)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
                             ),
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 14,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
                           ),
+                          child: Row(
+                            children: [
+                              // Foto wajah bulat di kiri dengan tombol kamera & pendar ring oranye lembayung
+                              GestureDetector(
+                                onTap: _showImagePickerModal,
+                                child: ScaleTransition(
+                                  scale: _scaleAnimation,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: AppTheme.primaryOrange.withValues(alpha: 0.35),
+                                          blurRadius: 10,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Stack(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.white,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: _buildProfileAvatar(photoUrl),
+                                        ),
+                                        Positioned(
+                                          bottom: 0,
+                                          right: 0,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(4),
+                                            decoration: const BoxDecoration(
+                                              color: AppTheme.primaryOrange,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                           const SizedBox(width: 16),
                           // Nama, Bio, Email
                           Expanded(
@@ -470,7 +555,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
                     const SizedBox(height: 22),
 
-                    // 2. KARTU MENU PENGINGAT BUAT KURASI (Notifikasi)
+                    // 2. KARTU MENU PENGINGAT BACA & KURASI (Notifikasi 15 Menit & Jadwal Kustom)
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -483,10 +568,10 @@ class _ProfilePageState extends State<ProfilePage> {
                         children: [
                           Row(
                             children: const [
-                              Icon(Icons.notifications_active_rounded, color: AppTheme.accentWarm, size: 22),
+                              Icon(Icons.timer_rounded, color: AppTheme.accentWarm, size: 22),
                               SizedBox(width: 8),
                               Text(
-                                'Pengingat Buat Kurasi',
+                                'Pengingat Baca & Kurasi (15 Menit)',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -496,9 +581,9 @@ class _ProfilePageState extends State<ProfilePage> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            'Atur jadwal harian atau kirim tes notifikasi langsung ke HP untuk mengingatkan Anda membuat kurasi baru.',
-                            style: TextStyle(fontSize: 12, color: Colors.white70),
+                          Text(
+                            _activeReminderStatus ?? 'Atur jam jadwal atau mulai hitung mundur 15 menit untuk pengingat baca otomatis.',
+                            style: const TextStyle(fontSize: 12, color: Colors.white70),
                           ),
                           const SizedBox(height: 14),
                           Row(
@@ -510,21 +595,22 @@ class _ProfilePageState extends State<ProfilePage> {
                                     padding: const EdgeInsets.symmetric(vertical: 10),
                                   ),
                                   onPressed: () async {
-                                    await _notificationService.showNotification(
-                                      id: 999,
-                                      title: '🔔 Tes Pengingat PerbaikiDiri',
-                                      body: 'Ayo buat kurasi artikel, tools, atau event baru hari ini!',
+                                    await _notificationService.scheduleIn15Minutes(
+                                      'Pengingat 15 menit: Waktunya membaca & kurasi artikel pilihan!',
                                     );
+                                    setState(() {
+                                      _activeReminderStatus = 'Pengingat aktif: 15 menit lagi';
+                                    });
                                     if (!context.mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
-                                        content: Text('Notifikasi tes berhasil dikirim ke HP!'),
+                                        content: Text('Pengingat 15 menit berhasil dijadwalkan!'),
                                         backgroundColor: AppTheme.primaryOrange,
                                       ),
                                     );
                                   },
-                                  icon: const Icon(Icons.send_rounded, size: 18),
-                                  label: const Text('Kirim Tes Notif'),
+                                  icon: const Icon(Icons.timer_outlined, size: 18),
+                                  label: const Text('Mulai 15 Menit'),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -534,24 +620,9 @@ class _ProfilePageState extends State<ProfilePage> {
                                     side: const BorderSide(color: AppTheme.accentWarm),
                                     padding: const EdgeInsets.symmetric(vertical: 10),
                                   ),
-                                  onPressed: () async {
-                                    await _notificationService.scheduleDailyNotification(
-                                      id: 100,
-                                      title: '⏰ Pengingat Harian Kurasi',
-                                      body: 'Sudahkah Anda membagikan referensi bermanfaat hari ini?',
-                                      hour: 8,
-                                      minute: 0,
-                                    );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Pengingat harian dijadwalkan pukul 08:00!'),
-                                        backgroundColor: AppTheme.primaryOrange,
-                                      ),
-                                    );
-                                  },
+                                  onPressed: _pickAndScheduleReminder,
                                   icon: const Icon(Icons.alarm_add_rounded, size: 18, color: AppTheme.accentWarm),
-                                  label: const Text('Set Jadwal 08:00', style: TextStyle(color: AppTheme.accentWarm)),
+                                  label: const Text('Setel & Mulai Jadwal', style: TextStyle(color: AppTheme.accentWarm)),
                                 ),
                               ),
                             ],
@@ -655,6 +726,15 @@ class _ProfilePageState extends State<ProfilePage> {
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (link.latitude != null && link.longitude != null)
+                                      IconButton(
+                                        icon: const Icon(Icons.location_on_outlined, color: AppTheme.accentWarm, size: 20),
+                                        onPressed: () => context.push('/map', extra: {
+                                          'latLng': LatLng(link.latitude!, link.longitude!),
+                                          'title': link.title,
+                                        }),
+                                        tooltip: 'Navigasi Peta',
+                                      ),
                                     IconButton(
                                       icon: const Icon(Icons.edit_outlined, color: AppTheme.accentWarm, size: 20),
                                       onPressed: () => context.push('/add', extra: link),
@@ -677,6 +757,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
               ),
+            ),
+          ),
       ),
     );
   }

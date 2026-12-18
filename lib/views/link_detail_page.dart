@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/curated_link.dart';
 import '../widgets/app_theme.dart';
+import '../services/metadata_api_service.dart';
 
 class LinkDetailPage extends StatefulWidget {
   final CuratedLink link;
@@ -19,6 +20,35 @@ class LinkDetailPage extends StatefulWidget {
 class _LinkDetailPageState extends State<LinkDetailPage> {
   Timer? _readingTimer;
   bool _timerActive = false;
+  late String _currentThumbnail;
+
+  String _getLinkImageUrl(CuratedLink link) {
+    if (link.thumbnail.isNotEmpty && link.thumbnail.startsWith('http')) {
+      return link.thumbnail;
+    }
+    return 'https://image.thum.io/get/width/800/crop/500/noanimate/${link.url}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _currentThumbnail = _getLinkImageUrl(widget.link);
+    if (widget.link.thumbnail.isEmpty) {
+      _fetchThumbnailAutomatically();
+    }
+  }
+
+  Future<void> _fetchThumbnailAutomatically() async {
+    try {
+      final meta = await MetadataApiService.fetchUrlMetadata(widget.link.url);
+      final fetchedImage = meta['image'] ?? '';
+      if (fetchedImage.isNotEmpty && mounted) {
+        setState(() {
+          _currentThumbnail = fetchedImage;
+        });
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -37,7 +67,7 @@ class _LinkDetailPageState extends State<LinkDetailPage> {
     }
   }
 
-  void _copyBroadcastFormat() async {
+  void _shareBroadcastFormat() async {
     final broadcastText = '''
 📢 *${widget.link.title}*
 🏷️ Kategori: #${widget.link.category}
@@ -46,22 +76,11 @@ class _LinkDetailPageState extends State<LinkDetailPage> {
 ${widget.link.summary}
 
 🔗 Akses link: ${widget.link.url}
-_Dikurasi oleh PerbaikiDiri_
+_Dibagikan dari PerbaikiDiri_
 ''';
 
-    await Clipboard.setData(ClipboardData(text: broadcastText));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Format broadcast berhasil disalin ke Clipboard!'),
-          backgroundColor: AppTheme.primaryOrange,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      );
-    }
+    // ignore: deprecated_member_use
+    await Share.share(broadcastText);
   }
 
   void _setReadingReminder() {
@@ -116,18 +135,49 @@ _Dikurasi oleh PerbaikiDiri_
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (link.thumbnail.isNotEmpty)
-              Image.network(
-                link.thumbnail,
+            SizedBox(
+              width: double.infinity,
+              height: 220,
+              child: Image.network(
+                _currentThumbnail.isNotEmpty ? _currentThumbnail : _getLinkImageUrl(link),
                 width: double.infinity,
                 height: 220,
                 fit: BoxFit.cover,
-                errorBuilder: (ctx, err, stack) => Container(
-                  height: 150,
-                  color: AppTheme.softOrange,
-                  child: const Center(child: Icon(Icons.link, size: 48, color: AppTheme.primaryOrange)),
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Container(
+                    height: 220,
+                    color: AppTheme.softOrange,
+                    child: Center(
+                      child: SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                              : null,
+                          valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.orangeLembayung),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (ctx, err, stack) => Image.network(
+                  'https://www.google.com/s2/favicons?sz=256&domain=${Uri.tryParse(link.url)?.host ?? ""}',
+                  width: double.infinity,
+                  height: 220,
+                  fit: BoxFit.cover,
+                  errorBuilder: (c, e, s) => Container(
+                    height: 220,
+                    color: AppTheme.softOrange,
+                    child: const Center(
+                      child: Icon(Icons.link, size: 48, color: AppTheme.primaryOrange),
+                    ),
+                  ),
                 ),
               ),
+            ),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -195,9 +245,9 @@ _Dikurasi oleh PerbaikiDiri_
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: _copyBroadcastFormat,
+                          onPressed: _shareBroadcastFormat,
                           icon: const Icon(Icons.share, color: AppTheme.primaryOrange),
-                          label: const Text('Salin Format', style: TextStyle(color: AppTheme.primaryOrange)),
+                          label: const Text('Bagikan Format', style: TextStyle(color: AppTheme.primaryOrange)),
                           style: OutlinedButton.styleFrom(
                             side: const BorderSide(color: AppTheme.primaryOrange),
                             padding: const EdgeInsets.symmetric(vertical: 14),

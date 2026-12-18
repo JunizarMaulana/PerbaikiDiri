@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -24,6 +24,14 @@ class NotificationService {
       debugPrint('Izin notifikasi diberikan.');
     } else {
       debugPrint('Izin notifikasi ditolak.');
+    }
+
+    // Meminta izin platform spesifik untuk Android local notifications (POST_NOTIFICATIONS / exact alarm)
+    final androidPlugin = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin != null) {
+      await androidPlugin.requestNotificationsPermission();
+      await androidPlugin.requestExactAlarmsPermission();
     }
 
     // 2. Inisialisasi local notifications
@@ -95,6 +103,76 @@ class NotificationService {
       platformChannelSpecifics,
       payload: 'item_x',
     );
+  }
+
+  Future<void> scheduleIn15Minutes(String message) async {
+    final now = tz.TZDateTime.now(tz.local);
+    final scheduledDate = now.add(const Duration(minutes: 15));
+
+    try {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        999,
+        '⏰ Pengingat Baca 15 Menit',
+        message,
+        scheduledDate,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'perbaikidiri_channel',
+            'Pengingat Kurasi PerbaikiDiri',
+            channelDescription: 'Channel untuk notifikasi dan pengingat kurasi harian',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+      debugPrint('Pengingat 15 menit berhasil dijadwalkan.');
+    } catch (e) {
+      debugPrint('Gagal menjadwalkan pengingat 15 menit: $e');
+    }
+  }
+
+  Future<void> scheduleReminderAtTime(TimeOfDay time, String message) async {
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduledDate = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      time.hour,
+      time.minute,
+    );
+
+    if (scheduledDate.isBefore(now)) {
+      scheduledDate = scheduledDate.add(const Duration(days: 1));
+    }
+
+    try {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        888,
+        '⏰ Jadwal Kurasi PerbaikiDiri',
+        message,
+        scheduledDate,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'perbaikidiri_channel',
+            'Pengingat Kurasi PerbaikiDiri',
+            channelDescription: 'Channel untuk notifikasi dan pengingat kurasi harian',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.time,
+      );
+      debugPrint('Pengingat jadwal berhasil diset pukul ${time.hour}:${time.minute}');
+    } catch (e) {
+      debugPrint('Gagal menjadwalkan reminder custom time: $e');
+    }
   }
 
   Future<void> scheduleDailyNotification({

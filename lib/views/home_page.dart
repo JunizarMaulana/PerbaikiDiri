@@ -1,8 +1,14 @@
+// ignore_for_file: avoid_print
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:latlong2/latlong.dart';
 import '../widgets/app_theme.dart';
 import '../models/curated_link.dart';
 import '../services/firestore_service.dart';
@@ -19,19 +25,75 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   int _currentTabIndex = 0;
   final TextEditingController _searchController = TextEditingController();
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
 
+  late final AnimationController _pulseController;
+  late final Animation<double> _pulseAnimation;
+
+  late final AnimationController _searchHintAnimController;
+  int _hintIndex = 0;
+  final List<String> _hintTexts = [
+    'Telusuri saluran & referensi...',
+    'Cari tools produktif & artikel...',
+    'Temukan event & materi belajar...',
+  ];
+  Timer? _hintTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAndSeedInitialLinks();
+
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+
+    _pulseAnimation = Tween<double>(begin: 0.85, end: 1.0).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+
+    _searchHintAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    )..repeat();
+
+    _hintTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (mounted) {
+        setState(() {
+          _hintIndex = (_hintIndex + 1) % _hintTexts.length;
+        });
+      }
+    });
+  }
+
+  Future<void> _checkAndSeedInitialLinks() async {
+    try {
+      print('SEED START: Checking/Seeding initial curated links in HomePage...');
+      await _firestoreService.seedInitialCuratedLinks();
+      print('SEED OK: Initial curated links check/seed completed.');
+    } catch (e) {
+      print('SEED ERROR: $e');
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   void dispose() {
+    _pulseController.dispose();
+    _searchHintAnimController.dispose();
+    _hintTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  void _copyBroadcastFormat(CuratedLink link) async {
+  void _shareBroadcastFormat(CuratedLink link) async {
     final broadcastText = '''
 📢 *${link.title}*
 🏷️ Kategori: #${link.category}
@@ -40,30 +102,11 @@ class _HomePageState extends State<HomePage> {
 ${link.summary}
 
 🔗 Akses link: ${link.url}
-_Dikurasi oleh PerbaikiDiri_
+_Dibagikan dari PerbaikiDiri_
 ''';
 
-    await Clipboard.setData(ClipboardData(text: broadcastText));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.check_circle, color: Colors.white),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text('Format broadcast siap kirim disalin ke Clipboard!'),
-              ),
-            ],
-          ),
-          backgroundColor: AppTheme.primaryOrange,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      );
-    }
+    // ignore: deprecated_member_use
+    await Share.share(broadcastText);
   }
 
   void _confirmDelete(CuratedLink link) {
@@ -98,7 +141,6 @@ _Dikurasi oleh PerbaikiDiri_
   @override
   Widget build(BuildContext context) {
     final appState = Provider.of<AppStateViewModel>(context);
-    final user = _authService.currentUser;
 
     return Scaffold(
       backgroundColor: AppTheme.lembayungDark,
@@ -113,50 +155,118 @@ _Dikurasi oleh PerbaikiDiri_
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'PerbaikiDiri',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                AnimatedBuilder(
+                  animation: _pulseAnimation,
+                  builder: (context, child) {
+                    return Transform.scale(
+                      scale: _pulseAnimation.value,
+                      child: child,
+                    );
+                  },
+                  child: const Text(
+                    'PerbaikiDiri',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      letterSpacing: 0.5,
+                    ),
                   ),
                 ),
-                Text(
-                  user != null ? 'Mode Kurator Aktif' : 'Kurasi & Referensi',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.white70,
-                  ),
+                StreamBuilder<User?>(
+                  stream: _authService.authStateChanges,
+                  builder: (context, authSnapshot) {
+                    final user = authSnapshot.data ?? _authService.currentUser;
+                    return AnimatedBuilder(
+                      animation: _pulseAnimation,
+                      builder: (context, child) {
+                        return Opacity(
+                          opacity: 0.7 + (_pulseAnimation.value * 0.3),
+                          child: Text(
+                            user != null ? 'Mode Kurator Aktif' : 'Kurasi & Referensi',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
               ],
             ),
           ],
         ),
         actions: [
-          IconButton(
-            icon: CircleAvatar(
-              radius: 16,
-              backgroundColor: Colors.white,
-              backgroundImage: user?.photoURL != null ? NetworkImage(user!.photoURL!) : null,
-              child: user?.photoURL == null
-                  ? const Icon(Icons.person, size: 18, color: AppTheme.primaryOrange)
-                  : null,
-            ),
-            onPressed: () => context.push('/profile'),
-          ),
-          IconButton(
-            icon: Icon(
-              user != null ? Icons.logout : Icons.login,
-              color: Colors.white,
-            ),
-            tooltip: user != null ? 'Logout' : 'Login Kurator',
-            onPressed: () async {
-              if (user != null) {
-                await _authService.signOut();
-                setState(() {});
-              } else {
-                context.push('/login');
+          StreamBuilder<User?>(
+            stream: _authService.authStateChanges,
+            builder: (context, authSnapshot) {
+              final user = authSnapshot.data ?? _authService.currentUser;
+              if (user == null) {
+                return IconButton(
+                  icon: const Icon(Icons.login, color: Colors.white),
+                  tooltip: 'Login Kurator',
+                  onPressed: () => context.push('/login'),
+                );
               }
+
+              return StreamBuilder<DocumentSnapshot>(
+                stream: FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
+                builder: (context, snapshot) {
+                  String? photoUrl = user.photoURL;
+                  if (snapshot.hasData && snapshot.data!.exists) {
+                    final data = snapshot.data!.data() as Map<String, dynamic>?;
+                    photoUrl = data?['photoUrl'] as String? ?? data?['photoURL'] as String? ?? photoUrl;
+                  }
+
+                  return FutureBuilder<SharedPreferences>(
+                    future: SharedPreferences.getInstance(),
+                    builder: (context, prefSnapshot) {
+                      String? effectivePhoto = photoUrl;
+                      if ((effectivePhoto == null || effectivePhoto.isEmpty) && prefSnapshot.hasData) {
+                        effectivePhoto = prefSnapshot.data!.getString('local_photo_path_${user.uid}');
+                      }
+
+                      final bool hasPhoto = effectivePhoto != null && effectivePhoto.isNotEmpty;
+
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: CircleAvatar(
+                              radius: 16,
+                              backgroundColor: Colors.white,
+                              backgroundImage: hasPhoto
+                                  ? (effectivePhoto.startsWith('http')
+                                      ? NetworkImage(effectivePhoto) as ImageProvider
+                                      : FileImage(File(effectivePhoto)))
+                                  : null,
+                              child: !hasPhoto
+                                  ? const Icon(Icons.person, size: 18, color: AppTheme.primaryOrange)
+                                  : null,
+                            ),
+                            tooltip: 'Profil Kurator',
+                            onPressed: () async {
+                              await context.push('/profile');
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.logout, color: Colors.white, size: 20),
+                            tooltip: 'Logout',
+                            onPressed: () async {
+                              await _authService.signOut();
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                      );
+                    },
+                  );
+                },
+              );
             },
           ),
         ],
@@ -262,12 +372,12 @@ _Dikurasi oleh PerbaikiDiri_
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. BANNER MOTIVASI LEBIH BESAR (Dark Sunset Orange #D84315 ke #4E1D11 dengan kilau lembut)
+          // 1. BANNER MOTIVASI HARI INI (Teks Colors.white + Ikon/Emot 3D berwarna dengan bingkai gradasi & shadow 3D)
           const MotivationMarquee(),
 
           const SizedBox(height: 22),
 
-          // 2. 4 KONTAINER KATEGORI BERGAYA 3D (Tools, Artikel, Belajar, Event + Semua)
+          // 2. 4 KONTAINER KATEGORI (Tools, Artikel, Belajar, Event) + Semua dengan gradasi 3D berbeda
           const Text(
             '🏷️ Kategori Pilihan',
             style: TextStyle(
@@ -278,7 +388,7 @@ _Dikurasi oleh PerbaikiDiri_
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 85,
+            height: 90,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
@@ -297,7 +407,7 @@ _Dikurasi oleh PerbaikiDiri_
 
           const SizedBox(height: 22),
 
-          // 3. KOLOM PENCARIAN DI BAWAH KATEGORI (Tepat di atas daftar saluran & referensi)
+          // 3. KOLOM PENCARIAN DENGAN ANIMASI BERGERAK/HIDUP PADA TEKS HINT SAAT KOSONG
           Container(
             decoration: BoxDecoration(
               color: AppTheme.cardDark,
@@ -313,10 +423,13 @@ _Dikurasi oleh PerbaikiDiri_
             ),
             child: TextField(
               controller: _searchController,
-              onChanged: (val) => appState.setSearchQuery(val),
+              onChanged: (val) {
+                setState(() {});
+                appState.setSearchQuery(val);
+              },
               style: const TextStyle(color: Colors.white, fontSize: 14),
               decoration: InputDecoration(
-                hintText: 'Telusuri saluran & referensi...',
+                hintText: _searchController.text.isEmpty ? _hintTexts[_hintIndex] : 'Telusuri saluran & referensi...',
                 hintStyle: const TextStyle(fontSize: 13, color: Colors.white54),
                 prefixIcon: const Icon(Icons.search, color: AppTheme.primaryOrange, size: 22),
                 suffixIcon: _searchController.text.isNotEmpty
@@ -376,55 +489,33 @@ _Dikurasi oleh PerbaikiDiri_
                   ],
                 ),
                 const SizedBox(height: 16),
-                // StreamBuilder untuk Daftar Kurasi
                 StreamBuilder<List<CuratedLink>>(
                   stream: _firestoreService.getPublicLinksStream(),
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Padding(
-                        padding: EdgeInsets.all(30),
-                        child: Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange)),
-                      );
+                    final firestoreLinks = snapshot.data ?? [];
+                    if (firestoreLinks.isNotEmpty) {
+                      return _buildLinkListView(firestoreLinks, appState, user != null);
                     }
 
-                    final allLinks = snapshot.data ?? [];
-                    final filteredLinks = allLinks.where((link) {
-                      final matchCategory = appState.selectedCategory == 'Semua' ||
-                          link.category.toLowerCase() ==
-                              appState.selectedCategory.toLowerCase();
-                      final matchQuery = appState.searchQuery.isEmpty ||
-                          link.title
-                              .toLowerCase()
-                              .contains(appState.searchQuery.toLowerCase()) ||
-                          link.summary
-                              .toLowerCase()
-                              .contains(appState.searchQuery.toLowerCase());
-                      return matchCategory && matchQuery;
-                    }).toList();
-
-                    if (filteredLinks.isEmpty) {
-                      return Container(
-                        padding: const EdgeInsets.all(35),
-                        alignment: Alignment.center,
-                        child: Column(
-                          children: const [
-                            Icon(Icons.inbox_outlined, size: 52, color: Colors.white38),
-                            SizedBox(height: 10),
-                            Text(
-                              'Belum ada tautan kurasi di kategori ini.',
-                              style: TextStyle(color: Colors.white70, fontSize: 13),
+                    return FutureBuilder<List<CuratedLink>>(
+                      future: LocalDatabaseHelper.instance.getLinks(),
+                      builder: (context, localSnapshot) {
+                        final localLinks = localSnapshot.data ?? [];
+                        if (localSnapshot.connectionState == ConnectionState.waiting && localLinks.isEmpty) {
+                          return Container(
+                            padding: const EdgeInsets.all(40),
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: AppTheme.cardLembayung,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: filteredLinks.length,
-                      itemBuilder: (context, index) {
-                        return _buildCompactLinkCard(filteredLinks[index], user != null);
+                          );
+                        }
+                        return _buildLinkListView(localLinks, appState, user != null);
                       },
                     );
                   },
@@ -437,7 +528,49 @@ _Dikurasi oleh PerbaikiDiri_
     );
   }
 
-  // 3D Category Container dengan Gradasi Berlapis & Glossy Highlight
+  Widget _buildLinkListView(List<CuratedLink> allLinks, AppStateViewModel appState, bool isLoggedIn) {
+    final filteredLinks = allLinks.where((link) {
+      final matchCategory = appState.selectedCategory == 'Semua' ||
+          link.category.toLowerCase() ==
+              appState.selectedCategory.toLowerCase();
+      final matchQuery = appState.searchQuery.isEmpty ||
+          link.title
+              .toLowerCase()
+              .contains(appState.searchQuery.toLowerCase()) ||
+          link.summary
+              .toLowerCase()
+              .contains(appState.searchQuery.toLowerCase());
+      return matchCategory && matchQuery;
+    }).toList();
+
+    if (filteredLinks.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(35),
+        alignment: Alignment.center,
+        child: Column(
+          children: const [
+            Icon(Icons.inbox_outlined, size: 52, color: Colors.white38),
+            SizedBox(height: 10),
+            Text(
+              'Belum ada tautan kurasi di kategori ini.',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: filteredLinks.length,
+      itemBuilder: (context, index) {
+        return _buildCompactLinkCard(filteredLinks[index], isLoggedIn);
+      },
+    );
+  }
+
+  // 3D Category Container dengan Warna Orange Lembayung Seragam
   Widget _build3DCategoryContainer(AppStateViewModel appState, String categoryName, IconData iconData) {
     final isSelected = appState.selectedCategory == categoryName;
     return InkWell(
@@ -447,32 +580,23 @@ _Dikurasi oleh PerbaikiDiri_
         width: 85,
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
         decoration: BoxDecoration(
-          gradient: isSelected
-              ? const LinearGradient(
-                  colors: [AppTheme.primaryOrange, Color(0xFFBF360C)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                )
-              : LinearGradient(
-                  colors: [AppTheme.cardDark, AppTheme.softDarkOrange],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+          gradient: LinearGradient(
+            colors: isSelected
+                ? [AppTheme.primaryOrange, const Color(0xFFBF360C)]
+                : [const Color(0xFF211714), const Color(0xFF1B120F)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? const Color(0xFFFFAB91) : Colors.white24,
+            color: isSelected ? const Color(0xFFFF8A50) : const Color(0xFFD84315).withValues(alpha: 0.3),
             width: isSelected ? 1.5 : 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: isSelected ? AppTheme.primaryOrange.withValues(alpha: 0.5) : Colors.black.withValues(alpha: 0.3),
-              blurRadius: isSelected ? 10 : 6,
-              offset: const Offset(0, 5),
-            ),
-            BoxShadow(
-              color: Colors.white.withValues(alpha: isSelected ? 0.25 : 0.08),
-              blurRadius: 2,
-              offset: const Offset(0, -2),
+              color: AppTheme.primaryOrange.withValues(alpha: isSelected ? 0.4 : 0.15),
+              blurRadius: isSelected ? 10 : 4,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -482,13 +606,20 @@ _Dikurasi oleh PerbaikiDiri_
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: isSelected ? Colors.white.withValues(alpha: 0.2) : AppTheme.primaryOrange.withValues(alpha: 0.15),
+                color: AppTheme.primaryOrange.withValues(alpha: isSelected ? 0.4 : 0.2),
                 shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: Icon(
                 iconData,
                 color: Colors.white,
-                size: 24,
+                size: 22,
               ),
             ),
             const SizedBox(height: 6),
@@ -507,7 +638,18 @@ _Dikurasi oleh PerbaikiDiri_
     );
   }
 
+  String _getLinkImageUrl(CuratedLink link) {
+    if (link.thumbnail.isNotEmpty && link.thumbnail.startsWith('http')) {
+      return link.thumbnail;
+    }
+    return 'https://image.thum.io/get/width/800/crop/500/noanimate/${link.url}';
+  }
+
   Widget _buildCompactLinkCard(CuratedLink link, bool isCurator) {
+    final imageUrl = _getLinkImageUrl(link);
+    final domain = Uri.tryParse(link.url)?.host ?? '';
+    final faviconUrl = 'https://www.google.com/s2/favicons?sz=256&domain=$domain';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -523,17 +665,44 @@ _Dikurasi oleh PerbaikiDiri_
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Foto website tujuan (link.thumbnail / favicon fallback) dengan Image.network (BoxFit.cover, borderRadius: 12)
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: link.thumbnail.isNotEmpty
-                    ? Image.network(
-                        link.thumbnail,
-                        width: 56,
-                        height: 56,
-                        fit: BoxFit.cover,
-                        errorBuilder: (ctx, err, stack) => _buildCategoryIconBox(link.category),
-                      )
-                    : _buildCategoryIconBox(link.category),
+                child: Image.network(
+                  imageUrl,
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                  frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                    if (wasSynchronouslyLoaded || frame != null) return child;
+                    return Container(
+                      width: 56,
+                      height: 56,
+                      color: AppTheme.cardLembayung,
+                    );
+                  },
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) {
+                      return AnimatedOpacity(
+                        opacity: 1.0,
+                        duration: const Duration(milliseconds: 350),
+                        child: child,
+                      );
+                    }
+                    return Container(
+                      width: 56,
+                      height: 56,
+                      color: AppTheme.cardLembayung,
+                    );
+                  },
+                  errorBuilder: (ctx, err, stack) => Image.network(
+                    faviconUrl,
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) => _buildCategoryIconBox(link.category),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -614,10 +783,10 @@ _Dikurasi oleh PerbaikiDiri_
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       InkWell(
-                        onTap: () => _copyBroadcastFormat(link),
+                        onTap: () => _shareBroadcastFormat(link),
                         child: const Padding(
                           padding: EdgeInsets.all(4),
-                          child: Icon(Icons.share_outlined, color: Colors.white70, size: 18),
+                          child: Icon(Icons.share, color: Colors.white70, size: 18),
                         ),
                       ),
                       InkWell(
@@ -638,6 +807,18 @@ _Dikurasi oleh PerbaikiDiri_
                           child: Icon(Icons.bookmark_add_outlined, color: AppTheme.accentWarm, size: 18),
                         ),
                       ),
+                      // Tombol lokasi yang langsung membuka MapExplorePage ke koordinat tersebut
+                      if (link.latitude != null && link.longitude != null)
+                        InkWell(
+                          onTap: () => context.push('/map', extra: {
+                            'latLng': LatLng(link.latitude!, link.longitude!),
+                            'title': link.title,
+                          }),
+                          child: const Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(Icons.location_on_rounded, color: AppTheme.accentWarm, size: 18),
+                          ),
+                        ),
                     ],
                   ),
                 ],
@@ -651,28 +832,44 @@ _Dikurasi oleh PerbaikiDiri_
 
   Widget _buildCategoryIconBox(String category) {
     IconData iconData = Icons.link;
+    List<Color> boxGradient = [const Color(0xFFD84315), const Color(0xFF4E1D11)];
     final catLower = category.toLowerCase();
     if (catLower.contains('tool')) {
       iconData = Icons.build_rounded;
+      boxGradient = [const Color(0xFF0288D1), const Color(0xFF01579B)];
     } else if (catLower.contains('artikel')) {
       iconData = Icons.article_rounded;
+      boxGradient = [const Color(0xFF00897B), const Color(0xFF004D40)];
     } else if (catLower.contains('belajar')) {
       iconData = Icons.school_rounded;
+      boxGradient = [const Color(0xFF7B1FA2), const Color(0xFF4A148C)];
     } else if (catLower.contains('event')) {
       iconData = Icons.event_rounded;
+      boxGradient = [const Color(0xFFC2185B), const Color(0xFF880E4F)];
     }
 
     return Container(
       width: 56,
       height: 56,
       decoration: BoxDecoration(
-        color: AppTheme.primaryOrange.withValues(alpha: 0.2),
+        gradient: LinearGradient(
+          colors: boxGradient,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.primaryOrange.withValues(alpha: 0.5)),
+        border: Border.all(color: Colors.white24, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: boxGradient.first.withValues(alpha: 0.4),
+            blurRadius: 6,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Icon(
         iconData,
-        color: AppTheme.accentWarm,
+        color: Colors.white,
         size: 24,
       ),
     );
@@ -684,17 +881,28 @@ _Dikurasi oleh PerbaikiDiri_
       future: LocalDatabaseHelper.instance.getLinks(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange));
+          return const Center(
+            child: SizedBox(
+              width: 30,
+              height: 30,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppTheme.cardLembayung,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+          );
         }
         final savedLinks = snapshot.data ?? [];
         if (savedLinks.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.bookmark_outline, size: 64, color: Colors.white38),
-                const SizedBox(height: 12),
-                const Text('Belum ada tautan tersimpan di SQLite lokal.', style: TextStyle(color: Colors.white70)),
+              children: const [
+                Icon(Icons.bookmark_outline, size: 64, color: Colors.white38),
+                SizedBox(height: 12),
+                Text('Belum ada tautan tersimpan di SQLite lokal.', style: TextStyle(color: Colors.white70)),
               ],
             ),
           );
@@ -733,7 +941,7 @@ _Dikurasi oleh PerbaikiDiri_
   }
 }
 
-// Banner Motivasi Diperbesar dengan Gradasi Dark Sunset Orange & Kilau Lembut
+// Banner Motivasi Hari Ini dengan Teks Colors.white & Ikon/Emot Vektor Elegan Bergerak + Typewriter Effect
 class MotivationMarquee extends StatefulWidget {
   const MotivationMarquee({super.key});
 
@@ -741,7 +949,7 @@ class MotivationMarquee extends StatefulWidget {
   State<MotivationMarquee> createState() => _MotivationMarqueeState();
 }
 
-class _MotivationMarqueeState extends State<MotivationMarquee> {
+class _MotivationMarqueeState extends State<MotivationMarquee> with SingleTickerProviderStateMixin {
   final List<String> _quotes = [
     "Satu langkah kecil hari ini adalah awal dari perubahan besar.",
     "Jangan bandingkan prosesmu dengan hasil orang lain.",
@@ -751,15 +959,55 @@ class _MotivationMarqueeState extends State<MotivationMarquee> {
   ];
   int _quoteIndex = 0;
   late Timer _timer;
+  
+  // Typewriter logic
+  String _currentDisplayedText = "";
+  int _charIndex = 0;
+  Timer? _typewriterTimer;
+
+  // Icon animation logic
+  late final AnimationController _iconAnimController;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 6), (timer) {
+    
+    _iconAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat(reverse: true);
+
+    _startTypewriter();
+
+    _timer = Timer.periodic(const Duration(seconds: 8), (timer) {
       if (mounted) {
         setState(() {
           _quoteIndex = (_quoteIndex + 1) % _quotes.length;
+          _startTypewriter();
         });
+      }
+    });
+  }
+
+  void _startTypewriter() {
+    _typewriterTimer?.cancel();
+    _currentDisplayedText = "";
+    _charIndex = 0;
+    
+    final fullText = _quotes[_quoteIndex];
+    
+    _typewriterTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      if (mounted) {
+        if (_charIndex < fullText.length) {
+          setState(() {
+            _currentDisplayedText += fullText[_charIndex];
+            _charIndex++;
+          });
+        } else {
+          _typewriterTimer?.cancel();
+        }
+      } else {
+        timer.cancel();
       }
     });
   }
@@ -767,6 +1015,8 @@ class _MotivationMarqueeState extends State<MotivationMarquee> {
   @override
   void dispose() {
     _timer.cancel();
+    _typewriterTimer?.cancel();
+    _iconAnimController.dispose();
     super.dispose();
   }
 
@@ -774,25 +1024,21 @@ class _MotivationMarqueeState extends State<MotivationMarquee> {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      constraints: const BoxConstraints(minHeight: 140),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFFD84315), Color(0xFF4E1D11)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFFF8A50), width: 1.5),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.primaryOrange.withValues(alpha: 0.35),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-          BoxShadow(
-            color: Colors.white.withValues(alpha: 0.1),
-            blurRadius: 4,
-            offset: const Offset(0, -2),
+            color: const Color(0xFFFF6E40).withValues(alpha: 0.25),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -800,38 +1046,70 @@ class _MotivationMarqueeState extends State<MotivationMarquee> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            children: const [
-              Icon(Icons.auto_awesome, color: Color(0xFFFF8A50), size: 18),
-              SizedBox(width: 8),
-              Text(
-                '✨ Motivasi Hari Ini',
+            children: [
+              AnimatedBuilder(
+                animation: _iconAnimController,
+                builder: (context, child) {
+                  return Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFF6E40), Color(0xFFD84315)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFF6E40).withValues(alpha: 0.3 * _iconAnimController.value),
+                          blurRadius: 10 * _iconAnimController.value,
+                          spreadRadius: 2 * _iconAnimController.value,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 24),
+                  );
+                },
+              ),
+              const SizedBox(width: 16),
+              const Text(
+                'Motivasi Hari Ini',
                 style: TextStyle(
-                  color: Color(0xFFFF8A50),
-                  fontSize: 14,
+                  color: Colors.white,
+                  fontSize: 16,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 600),
-              child: Text(
-                _quotes[_quoteIndex],
-                key: ValueKey<int>(_quoteIndex),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  height: 1.3,
+          const SizedBox(height: 20),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  _currentDisplayedText,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.5,
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
+              if (_charIndex < _quotes[_quoteIndex].length || DateTime.now().millisecond % 1000 > 500)
+                Container(
+                  width: 2.5,
+                  height: 20,
+                  margin: const EdgeInsets.only(left: 4, top: 2),
+                  color: Colors.white.withValues(alpha: 0.8),
+                ),
+            ],
           ),
         ],
       ),

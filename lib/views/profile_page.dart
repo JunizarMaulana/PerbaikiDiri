@@ -627,6 +627,32 @@ class _ProfilePageState extends State<ProfilePage> with SingleTickerProviderStat
                               ),
                             ],
                           ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFD84315),
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                              ),
+                              onPressed: () async {
+                                await _notificationService.showNotification(
+                                  id: 777,
+                                  title: 'PerbaikiDiri • Pengingat',
+                                  body: 'Waktunya membaca referensi & evaluasi diri hari ini.',
+                                );
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Notifikasi uji berhasil dikirim!'),
+                                    backgroundColor: AppTheme.primaryOrange,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.notifications_active_rounded, size: 18),
+                              label: const Text('Tes Notifikasi Sekarang'),
+                            ),
+                          ),
                         ],
                       ),
                     ),

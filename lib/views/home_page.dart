@@ -515,7 +515,32 @@ _Dibagikan dari PerbaikiDiri_
                             ),
                           );
                         }
-                        return _buildLinkListView(localLinks, appState, user != null);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryOrange.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppTheme.primaryOrange.withValues(alpha: 0.4), width: 1),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  Icon(Icons.offline_bolt_rounded, size: 14, color: AppTheme.accentWarm),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Mode Offline • Brankas Lokal',
+                                    style: TextStyle(fontSize: 11, color: AppTheme.accentWarm, fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _buildLinkListView(localLinks, appState, user != null),
+                          ],
+                        );
                       },
                     );
                   },

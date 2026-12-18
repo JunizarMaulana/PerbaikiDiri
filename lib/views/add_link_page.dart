@@ -182,7 +182,15 @@ class _AddLinkPageState extends State<AddLinkPage> {
                             filled: true,
                             fillColor: AppTheme.cardLembayung,
                           ),
-                          validator: (v) => v!.isEmpty ? 'URL wajib diisi' : null,
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) {
+                              return 'URL wajib diisi';
+                            }
+                            if (!v.startsWith('http://') && !v.startsWith('https://')) {
+                              return 'URL wajib diawali http:// atau https://';
+                            }
+                            return null;
+                          },
                         ),
                       ),
                       const SizedBox(width: 10),

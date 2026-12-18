@@ -268,18 +268,13 @@ class FirestoreService {
     ];
 
     try {
-      final querySnapshot = await _curatedLinksCollection.limit(1).get();
-      if (querySnapshot.docs.isEmpty) {
-        for (var item in initialItems) {
-          final existing = await _curatedLinksCollection.where('url', isEqualTo: item['url']).get();
-          if (existing.docs.isEmpty) {
-            await _curatedLinksCollection.add(item);
-          }
+      for (var item in initialItems) {
+        final existing = await _curatedLinksCollection.where('url', isEqualTo: item['url']).get();
+        if (existing.docs.isEmpty) {
+          await _curatedLinksCollection.add(item);
         }
-        print('SEED OK: Successfully seeded 20 initial curated links to Firestore.');
-      } else {
-        print('SEED OK: Firestore curated links already exist.');
       }
+      print('SEED OK: Successfully processed initial curated links to Firestore.');
     } catch (e) {
       print('SEED ERROR: Failed to seed to Firestore: $e');
     }
